@@ -24,7 +24,7 @@ jobs:
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add posts configs.txt sub.txt
+          git add posts configs configs.txt sub.txt
           git diff --cached --quiet && exit 0
           # reuse the last bot commit so the repository stays small
           if [ "$(git log -1 --pretty=%s)" = "update posts" ]; then

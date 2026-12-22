@@ -14,6 +14,10 @@ USER و REPO را عوض کنید:
     https://raw.githubusercontent.com/USER/REPO/main/sub.txt       (Base64، لینک Subscription)
     https://raw.githubusercontent.com/USER/REPO/main/posts/CHANNEL.json   (متن و لینک عکس و ویدیو)
 
+فایل هر کانال:
+
+    https://raw.githubusercontent.com/USER/REPO/main/configs/CHANNEL.txt
+
 ## نمونهٔ Kotlin (داخل Dispatchers.IO)
     val configs = java.net.URL(CONFIGS_URL).readText().lines().filter { it.isNotBlank() }
 

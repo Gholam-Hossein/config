@@ -11,9 +11,9 @@ import requests
 from bs4 import BeautifulSoup
 
 ROOT = Path(__file__).resolve().parent
-KEEP = 1000      # posts kept per channel
-PAGES = 60       # most pages per channel per run, about 20 posts each
-MAX_CONFIGS = 10000
+KEEP = 100       # posts kept per channel
+PAGES = 8        # most pages per channel per run, about 20 posts each
+MAX_CONFIGS = 2000
 CONFIG_RE = re.compile(
     r"(?:vmess|vless|trojan|ss|ssr|hysteria2|hysteria|hy2|tuic)://[^\s<>\"'`]+", re.I)
 
@@ -73,7 +73,7 @@ def get(url):
 
 
 def fetch(channel, known):
-    """Page back until 1000 posts, or until old posts if we already have 1000."""
+    """Page back until KEEP posts, or until old posts if we already have enough."""
     posts, before = [], None
     for _ in range(PAGES):
         url = f"https://t.me/s/{channel}" + (f"?before={before}" if before else "")
@@ -142,6 +142,7 @@ def write(name, content):
 
 def run():
     (ROOT / "posts").mkdir(exist_ok=True)
+    (ROOT / "configs").mkdir(exist_ok=True)
     posts = {(p["channel"], p["id"]): p for p in load()}
     ok = 0
     for ch in channels():
@@ -173,6 +174,11 @@ def run():
                       key=lambda p: p["id"], reverse=True)
         if mine:
             write(f"posts/{ch}.json", json.dumps(mine[:KEEP], ensure_ascii=False, indent=1))
+        own = {}
+        for p in mine[:KEEP]:
+            for c in CONFIG_RE.findall(p["text"]):
+                own.setdefault(key(c), c)
+        write(f"configs/{ch}.txt", "\n".join(own.values()))
         result += mine[:KEEP]
     result.sort(key=lambda p: p["date"] or "", reverse=True)
 

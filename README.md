@@ -12,7 +12,7 @@ USER و REPO را عوض کنید:
 
     https://raw.githubusercontent.com/USER/REPO/main/configs.txt   (هر خط یک کانفیگ)
     https://raw.githubusercontent.com/USER/REPO/main/sub.txt       (Base64، لینک Subscription)
-    https://raw.githubusercontent.com/USER/REPO/main/posts.json    (متن و لینک عکس و ویدیو)
+    https://raw.githubusercontent.com/USER/REPO/main/posts/CHANNEL.json   (متن و لینک عکس و ویدیو)
 
 ## نمونهٔ Kotlin (داخل Dispatchers.IO)
     val configs = java.net.URL(CONFIGS_URL).readText().lines().filter { it.isNotBlank() }

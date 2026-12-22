@@ -10,8 +10,11 @@ concurrency:
 jobs:
   run:
     runs-on: ubuntu-latest
+    timeout-minutes: 28
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 2
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
@@ -21,5 +24,13 @@ jobs:
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add posts.json configs.txt sub.txt
-          git diff --cached --quiet || (git commit -m "update posts" && git push)
+          git add posts configs.txt sub.txt
+          git diff --cached --quiet && exit 0
+          # reuse the last bot commit so the repository stays small
+          if [ "$(git log -1 --pretty=%s)" = "update posts" ]; then
+            git commit --amend --no-edit
+            git push --force-with-lease
+          else
+            git commit -m "update posts"
+            git push
+          fi

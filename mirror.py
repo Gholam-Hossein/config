@@ -11,16 +11,26 @@ import requests
 from bs4 import BeautifulSoup
 
 ROOT = Path(__file__).resolve().parent
-KEEP = 100  # posts kept per channel
+KEEP = 1000      # posts kept per channel
+PAGES = 60       # most pages per channel per run, about 20 posts each
+MAX_CONFIGS = 10000
 CONFIG_RE = re.compile(
     r"(?:vmess|vless|trojan|ss|ssr|hysteria2|hysteria|hy2|tuic)://[^\s<>\"'`]+", re.I)
 
 
+def lines():
+    text = (ROOT / "list.txt").read_text(encoding="utf-8-sig")
+    return [l.strip() for l in text.splitlines() if l.strip() and not l.strip().startswith("#")]
+
+
+def is_sub(line):
+    return line.startswith("http") and "//t.me/" not in line
+
+
 def channels():
     names = []
-    for line in (ROOT / "list.txt").read_text(encoding="utf-8-sig").splitlines():
-        line = line.strip()
-        if line and not line.startswith("#"):
+    for line in lines():
+        if not is_sub(line):
             name = line.split("?")[0].rstrip("/").split("/")[-1].lstrip("@")
             if name not in names:
                 names.append(name)
@@ -56,18 +66,72 @@ def parse(html, channel):
     return posts
 
 
-def fetch(channel):
-    r = requests.get(f"https://t.me/s/{channel}",
-                     headers={"User-Agent": "Mozilla/5.0"}, timeout=30)
+def get(url):
+    r = requests.get(url, headers={"User-Agent": "Mozilla/5.0"}, timeout=30)
     r.raise_for_status()
-    return parse(r.text, channel)
+    return r.text
+
+
+def fetch(channel, known):
+    """Page back until 1000 posts, or until old posts if we already have 1000."""
+    posts, before = [], None
+    for _ in range(PAGES):
+        url = f"https://t.me/s/{channel}" + (f"?before={before}" if before else "")
+        try:
+            page = parse(get(url), channel)
+        except requests.RequestException:
+            if posts:
+                break
+            raise
+        if not page:
+            break
+        posts += page
+        if len(known) >= KEEP and any(p["id"] in known for p in page):
+            break
+        if len(posts) >= KEEP:
+            break
+        before = min(p["id"] for p in page)
+        if before <= 1:
+            break
+        time.sleep(1)
+    return posts
+
+
+def b64(text):
+    text = "".join(text.split())
+    return base64.b64decode(text + "=" * (-len(text) % 4), altchars=None).decode("utf-8", "ignore")
+
+
+def fetch_sub(url):
+    body = get(url.split("#")[0])
+    if "://" not in body:
+        try:
+            body = b64(body)
+        except ValueError:
+            return []
+    return CONFIG_RE.findall(body)
+
+
+def key(config):
+    """Same server with a different name counts as a duplicate."""
+    if config.lower().startswith("vmess://"):
+        try:
+            data = json.loads(b64(config[8:]))
+            data.pop("ps", None)
+            return "vmess" + json.dumps(data, sort_keys=True)
+        except (ValueError, AttributeError):
+            pass
+    return config.split("#")[0]
 
 
 def load():
-    try:
-        return json.loads((ROOT / "posts.json").read_text(encoding="utf-8"))
-    except (OSError, ValueError):
-        return []
+    posts = []
+    for path in (ROOT / "posts").glob("*.json"):
+        try:
+            posts += json.loads(path.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            print(f"cannot read {path.name}")
+    return posts
 
 
 def write(name, content):
@@ -77,17 +141,28 @@ def write(name, content):
 
 
 def run():
+    (ROOT / "posts").mkdir(exist_ok=True)
     posts = {(p["channel"], p["id"]): p for p in load()}
     ok = 0
     for ch in channels():
         try:
-            new = fetch(ch)
+            new = fetch(ch, {i for c, i in posts if c == ch})
         except requests.RequestException as e:
             print(f"{ch}: ERROR {e}")
             continue
         print(f"{ch}: {len(new)} posts")
         ok += bool(new)
         posts.update({(p["channel"], p["id"]): p for p in new})
+    subs = []
+    for url in filter(is_sub, lines()):
+        try:
+            found = fetch_sub(url)
+        except requests.RequestException as e:
+            print(f"{url}: ERROR {e}")
+            continue
+        print(f"{url}: {len(found)} configs")
+        ok += bool(found)
+        subs += found
     if not ok:
         print("nothing fetched; files left unchanged")
         return False
@@ -96,15 +171,19 @@ def run():
     for ch in channels():
         mine = sorted((p for p in posts.values() if p["channel"] == ch),
                       key=lambda p: p["id"], reverse=True)
+        if mine:
+            write(f"posts/{ch}.json", json.dumps(mine[:KEEP], ensure_ascii=False, indent=1))
         result += mine[:KEEP]
     result.sort(key=lambda p: p["date"] or "", reverse=True)
 
-    # newest first, without duplicates
-    configs = list(dict.fromkeys(
-        c for p in result for c in CONFIG_RE.findall(p["text"])))[:500]
+    # subscriptions first, then newest posts, without duplicates
+    found = subs + [c for p in result for c in CONFIG_RE.findall(p["text"])]
+    unique = {}
+    for c in found:
+        unique.setdefault(key(c), c)
+    configs = list(unique.values())[:MAX_CONFIGS]
     joined = "\n".join(configs)
 
-    write("posts.json", json.dumps(result, ensure_ascii=False, indent=1))
     write("configs.txt", joined)
     write("sub.txt", base64.b64encode(joined.encode()).decode())
     print(f"saved {len(result)} posts, {len(configs)} configs")
